@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Повелитель Русик</title>
+<style>
+  body { background:#0a0a0a; color:#e0e0e0; font-family:monospace; margin:0; padding:20px; }
+  .scene { max-width:600px; margin:0 auto; }
+  .photo { width:100%; max-width:300px; display:block; margin:20px auto; border:1px solid #333; }
+  .choice { background:#1a1a1a; border:1px solid #8b0000; color:#e0e0e0; padding:15px; margin:10px 0; cursor:pointer; user-select:none; transition: background 0.2s; }
+  .choice:active { background:#8b0000; }
+  #timing-bar { position:relative; width:100%; height:40px; background:#222; margin:20px 0; border:1px solid #333;}
+  #timing-zone { position:absolute; top:0; height:100%; background: rgba(46,139,87,0.5); }
+  #arrow { position:absolute; top:0; width:4px; height:100%; background:#fff; box-shadow: 0 0 10px #fff;}
+  table { width:100%; border-collapse:collapse; font-size:12px; margin-top:20px;}
+  th { color:#8b0000; padding:6px; text-align:left; border-bottom:1px solid #333; }
+  td { padding:6px; border-bottom:1px solid #222; }
+  input { background:#1a1a1a; border:1px solid #333; color:#e0e0e0; padding:10px; width:100%; font-family:monospace; box-sizing:border-box; margin-top:20px; outline:none;}
+  input:focus { border-color: #8b0000; }
+</style>
+</head>
+<body>
+<div id="game" class="scene"></div>
+<script>
+/* =========================================
+   АУДИО-ДВИЖОК
+   ========================================= */
+const AudioEngine = {
+  ctx: null,
+  isInit: false,
+  init() {
+    if (this.isInit) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC();
+    this.isInit = true;
+  },
+  playThud() {
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.3);
+    gain.gain.setValueAtTime(0.5, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.3);
+    osc.connect(gain); gain.connect(this.ctx.destination);
+    osc.start(); osc.stop(this.ctx.currentTime + 0.3);
+  },
+  playClick() {
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(800, this.ctx.currentTime);
+    gain.gain.setValueAtTime(0.1, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.05);
+    osc.connect(gain); gain.connect(this.ctx.destination);
+    osc.start(); osc.stop(this.ctx.currentTime + 0.05);
+  },
+  playFabric() {
+    if (!this.ctx) return;
+    const bufferSize = this.ctx.sampleRate * 0.5; 
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource(); noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 1000;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.5);
+    noise.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+    noise.start();
+  },
+  playHeartbeat() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const beat = (time) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(60, time);
+      gain.gain.setValueAtTime(0.6, time);
+      gain.gain.exponentialRampToValueAtTime(0.01, time + 0.15);
+      osc.connect(gain); gain.connect(this.ctx.destination);
+      osc.start(time); osc.stop(time + 0.15);
+    };
+    beat(t); beat(t + 0.25);
+  },
+  playBreath() {
+    if (!this.ctx) return;
+    const bufferSize = this.ctx.sampleRate * 0.8;
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource(); noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 800; filter.Q.value = 1.5;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.01, this.ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.3, this.ctx.currentTime + 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.8);
+    noise.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+    noise.start();
+  }
+};
+
+/* =========================================
+   ВСТРОЕННЫЕ SVG-ЗАГЛУШКИ (без 404)
+   ========================================= */
+const SVG_VERONIKA = "data:image/svg+xml;utf8," + encodeURIComponent(`
+<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'>
+<rect width='300' height='300' fill='#1a1a1a'/>
+<circle cx='150' cy='120' r='50' fill='#333'/>
+<rect x='80' y='180' width='140' height='80' fill='#333' rx='10'/>
+<text x='150' y='285' fill='#8b0000' font-family='monospace' font-size='18' text-anchor='middle'>ВЕРОНИКА</text>
+</svg>`);
+
+const SVG_BOSS = "data:image/svg+xml;utf8," + encodeURIComponent(`
+<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'>
+<rect width='300' height='300' fill='#1a1a1a'/>
+<circle cx='150' cy='130' r='60' fill='#333'/>
+<rect x='110' y='100' width='80' height='15' fill='#8b0000'/>
+<rect x='60' y='190' width='180' height='90' fill='#222' rx='10'/>
+<text x='150' y='285' fill='#8b0000' font-family='monospace' font-size='18' text-anchor='middle'>БОСС</text>
+</svg>`);
+
+/* =========================================
+   СЦЕНАРИЙ
+   ========================================= */
+const scenes = {
+  start: {
+    text: "ПОВЕЛИТЕЛЬ РУСИК\n\nХудожественное произведение.\nВсе персонажи вымышлены.\nАвтор никого не хотел обидеть.\n\nКем ты войдёшь в эту школу?",
+    choices: [
+      { text: "ВЕРОНИКА", next: "v1", setChar: "veronika" },
+      { text: "АРТЁМ", next: "a1", setChar: "artem" },
+      { text: "БОСС", next: "b1", setChar: "boss" }
+    ]
+  },
+
+  // ===== ВЕРОНИКА =====
+  v1: { text: "Ты — Вероника. Тебе говорят, что ты будешь с Артёмом. Не спрашивают. Говорят. Ты должна быть рада.", photo: SVG_VERONIKA, choices: [
+    { text: "Сказать, что рада", next: "v2", flag: "mask", sound: "fabric" },
+    { text: "Сказать, что не хочешь", next: "v2", trust: 1, flag: "rebel", sound: "click" },
+    { text: "Промолчать", next: "v2", trust: -1, sound: "breath" } ] },
+  v2: { text: "Появляется новый ученик. Он смотрит на тебя. Не как на «будущую девушку Артёма». Просто смотрит.", choices: [
+    { text: "Заговорить первой", next: "v3", trust: 2, sound: "click" },
+    { text: "Отвернуться", next: "v3", trust: -1, sound: "fabric" },
+    { text: "Спросить, что он думает о Повелителе", next: "v3", mystery: 1, sound: "click" } ] },
+  v3: { text: "Подоконник. Ты садишься рядом. Рюкзак у ног. «Артём говорит, что я должна быть с ним. А что говоришь ты?»", photo: SVG_VERONIKA, choices: [
+    { text: "Сказать, что хочу решать сама", next: "v4", trust: 2, flag: "self", sound: "click" },
+    { text: "Сказать, что боюсь", next: "v4", trust: 1, sound: "breath" },
+    { text: "Сказать, что мне всё равно", next: "v4", trust: -1, sound: "fabric" } ] },
+  v4: { text: "Вечер. Вы идёте домой. «С тобой я говорю то, что не говорю Артёму.»", choices: [
+    { text: "Признаться, что он нравится", next: "v5", trust: 2, flag: "romance", sound: "breath" },
+    { text: "Сказать, что это дружба", next: "v5", trust: -1, sound: "click" },
+    { text: "Спросить, что он чувствует", next: "v5", mystery: 1, sound: "click" } ] },
+  v5: { text: "Коридор. Ты одна. Рюкзак на полу. Он подходит. Ты можешь решить сама. Или позволить ему решить.", photo: SVG_VERONIKA, sound: "heartbeat", choices: [
+    { text: "Позволить поцеловать", next: "v_boss", flag: "romance", sound: "breath" },
+    { text: "Позволить кинуть рюкзак", next: "v_alone", sound: "thud" },
+    { text: "Сказать: «Я решу сама»", next: "v_boss", trust: 2, flag: "self", sound: "click" } ] },
+  v_alone: { text: "Он пинает твой рюкзак. Ты смотришь. «Я думала, ты видишь меня. А ты видишь только рюкзак.» Слёзы. Ты бежишь к учителю.", sound: "thud", choices: [{ text: "Конец", next: "v_end_alone" }] },
+  v_end_alone: { text: "Ты осталась одна. И это честно.", choices: [{ text: "Заново", next: "start" }] },
+  v_boss: { text: "Босс: «Система не спрашивает. Система назначает.»", photo: SVG_BOSS, choices: [
+    { text: "Заступиться за ученика", next: "v_timing" },
+    { text: "Отступить", next: "v_end_cold" } ] },
+  v_end_cold: { text: "Ты молчишь. Иногда система побеждает не силой.", choices: [{ text: "Заново", next: "start" }] },
+  v_timing: { text: "Ты бьёшь рюкзаком. Останови стрелку в зелёной зоне.", type: "timing", char: "veronika" },
+
+  // ===== АРТЁМ =====
+  a1: { text: "Ты — Артём. Тебя готовят в помощники Повелителя. Тебе говорят, что Вероника будет твоей. Ты не спрашивал. Но согласился.", choices: [
+    { text: "Принять роль", next: "a2", flag: "duty", sound: "click" },
+    { text: "Сопротивляться", next: "a2", flag: "rebel", sound: "thud" },
+    { text: "Спросить, почему именно она", next: "a2", mystery: 1, sound: "click" } ] },
+  a2: { text: "Ты видишь, как Вероника говорит с новым учеником. «Она не должна с ним говорить.»", choices: [
+    { text: "Вмешаться", next: "a3", trust: -1, sound: "thud" },
+    { text: "Наблюдать", next: "a3", mystery: 1, sound: "breath" },
+    { text: "Спросить, чего она хочет", next: "a3", trust: 1, flag: "respect", sound: "click" } ] },
+  a3: { text: "Ты видишь их вечером. «Я должен её защищать. Но от кого? От него? Или от системы?»", choices: [
+    { text: "Сказать, что не буду навязываться", next: "a4", trust: 2, flag: "honor", sound: "click" },
+    { text: "Пригрозить ученику", next: "a4", trust: -2, sound: "thud" },
+    { text: "Промолчать", next: "a4", trust: -1, sound: "breath" } ] },
+  a4: { text: "Коридор. Вероника одна. Ученик подходит. Ты в десяти шагах. Ты можешь вмешаться. Или позволить ей решить.", sound: "heartbeat", choices: [
+    { text: "Вмешаться, когда он целует", next: "a_boss", flag: "honor", sound: "breath" },
+    { text: "Вмешаться, когда он кидает рюкзак", next: "a_boss", trust: 3, flag: "honor", sound: "thud" },
+    { text: "Не вмешиваться", next: "a_end_cog", sound: "fabric" } ] },
+  a_end_cog: { text: "Ты смотришь. Ты ничего не делаешь. Ты — винтик. И это честно.", choices: [{ text: "Заново", next: "start" }] },
+  a_boss: { text: "Босс: «Помощники не выбирают. Помощники выполняют.»", photo: SVG_BOSS, choices: [
+    { text: "Сказать, что я не помощник. Я Артём", next: "a_timing", sound: "thud" },
+    { text: "Подчиниться", next: "a_end_cog", sound: "fabric" },
+    { text: "Отступить", next: "a_end_cold", sound: "click" } ] },
+  a_end_cold: { text: "Помощники не умирают. Помощники терпят.", choices: [{ text: "Заново", next: "start" }] },
+  a_timing: { text: "Ты бьёшь кулаком. Останови стрелку в зелёной зоне.", type: "timing", char: "artem" },
+
+  // ===== БОСС =====
+  b1: { text: "Ты — Босс. Тебе говорят, что ты главный. Но каждый день кто-то пинает тебя в коридоре. Костюм не помогает.", photo: SVG_BOSS, choices: [
+    { text: "Терпеть", next: "b2", pain: 1, sound: "breath" },
+    { text: "Ответить", next: "b2", pain: 1, sound: "thud" },
+    { text: "Спрятаться", next: "b2", pain: 1, sound: "fabric" } ] },
+  b2: { text: "Вторник. Тебя бьют снова. «Однажды я буду главным.»", choices: [
+    { text: "Запомнить лицо обидчика", next: "b3", revenge: 1, sound: "heartbeat" },
+    { text: "Попросить помощи у Вероники", next: "b3", trust: 2, sound: "click" },
+    { text: "Промолчать", next: "b3", pain: 1, sound: "fabric" } ] },
+  b3: { text: "Среда. Вероника говорит с новым учеником. Ты видишь.", choices: [
+    { text: "Предупредить ученика", next: "b4", trust: 1, sound: "click" },
+    { text: "Напугать ученика", next: "b4", trust: -1, sound: "thud" },
+    { text: "Ничего не делать", next: "b4", pain: 1, sound: "breath" } ] },
+  b4: { text: "Коридор. Вероника одна. Ученик подходит. Ты за углом. Ты можешь вмешаться. Ты — Босс. Но Босса бьют каждый день.", sound: "heartbeat", choices: [
+    { text: "Вмешаться, когда он целует", next: "b_boss", sound: "breath" },
+    { text: "Вмешаться, когда он кидает рюкзак", next: "b_boss", trust: 3, sound: "thud" },
+    { text: "Не вмешиваться", next: "b_end_bag", sound: "fabric" } ] },
+  b_end_bag: { text: "Ты — Босс. Боссы не вмешиваются. Боссов бьют.", choices: [{ text: "Заново", next: "start" }] },
+  b_boss: { text: "Повелитель: «Ты думал, что ты Босс? Ты — груша. Тебя бьют, чтобы другие учились.»", choices: [
+    { text: "Сказать, что я больше не груша", next: "b_timing", sound: "thud" },
+    { text: "Подчиниться", next: "b_end_bag", sound: "fabric" },
+    { text: "Отступить", next: "b_end_cold", sound: "click" } ] },
+  b_end_cold: { text: "Ты отступил. Тебя снова бьют. И будут бить.", choices: [{ text: "Заново", next: "start" }] },
+  b_timing: { text: "Ты бьёшь батоном. Тем, чем тебя били. Останови стрелку в зелёной зоне.", type: "timing", char: "boss" }
+};
+
+/* =========================================
+   ДВИЖОК
+   ========================================= */
+let state = { trust: 0, mystery: 0, pain: 0, revenge: 0, character: null, flags: {} };
+const game = document.getElementById("game");
+
+function playSound(name) {
+  const map = { click: 'playClick', thud: 'playThud', fabric: 'playFabric', breath: 'playBreath', heartbeat: 'playHeartbeat' };
+  const fn = map[name] || 'playClick';
+  AudioEngine[fn]();
+}
+
+function render(key) {
+  const s = scenes[key];
+  game.innerHTML = "";
+  if (!AudioEngine.isInit) AudioEngine.init();
+
+  if (s.photo) {
+    const img = document.createElement("img");
+    img.src = s.photo;
+    img.className = "photo";
+    game.appendChild(img);
+  }
+
+  const p = document.createElement("p");
+  p.textContent = s.text;
+  p.style.whiteSpace = "pre-wrap";
+  game.appendChild(p);
+
+  if (s.type === "timing") { startTiming(s.char); return; }
+
+  s.choices.forEach(c => {
+    const btn = document.createElement("div");
+    btn.className = "choice";
+    btn.textContent = c.text;
+    btn.onclick = () => {
+      if (c.sound) playSound(c.sound); else AudioEngine.playClick();
+      if (c.setChar) state.character = c.setChar;
+      if (c.trust) state.trust += c.trust;
+      if (c.mystery) state.mystery += c.mystery;
+      if (c.pain) state.pain += c.pain;
+      if (c.revenge) state.revenge += c.revenge;
+      if (c.flag) state.flags[c.flag] = true;
+      logChoice(state.character, key, c.text);
+      render(c.next);
+    };
+    game.appendChild(btn);
+  });
+
+  if (key === "start") {
+    const input = document.createElement("input");
+    input.placeholder = "Код доступа (для автора)";
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && e.target.value.trim().toLowerCase() === "руслан мой повелитель") {
+        showAdminLog();
+      }
+    };
+    game.appendChild(input);
+  }
+}
+
+function logChoice(character, sceneKey, choiceText) {
+  const log = JSON.parse(localStorage.getItem("rusik_log") || "[]");
+  log.push({ time: new Date().toLocaleString("ru-RU"), character: character || "unknown", scene: sceneKey, choice: choiceText });
+  localStorage.setItem("rusik_log", JSON.stringify(log));
+}
+
+function startTiming(char) {
+  game.innerHTML = "";
+  const bar = document.createElement("div");
+  bar.id = "timing-bar";
+  const zone = document.createElement("div");
+  zone.id = "timing-zone";
+  zone.style.left = "45%";
+  zone.style.width = "10%";
+  const arrow = document.createElement("div");
+  arrow.id = "arrow";
+  bar.appendChild(zone); bar.appendChild(arrow); game.appendChild(bar);
+
+  AudioEngine.playHeartbeat();
+  const hb = setInterval(() => AudioEngine.playHeartbeat(), 600);
+  let pos = 0, dir = 1;
+  const interval = setInterval(() => {
+    pos += dir * 2.5;
+    if (pos >= 100) { pos = 100; dir = -1; }
+    if (pos <= 0) { pos = 0; dir = 1; }
+    arrow.style.left = pos + "%";
+  }, 16);
+
+  bar.onclick = () => {
+    clearInterval(interval); clearInterval(hb);
+    let result;
+    if (pos >= 45 && pos <= 55) { result = "green"; AudioEngine.playThud(); }
+    else if ((pos >= 40 && pos < 45) || (pos > 55 && pos <= 60)) { result = "yellow"; AudioEngine.playFabric(); }
+    else { result = "red"; AudioEngine.playBreath(); }
+
+    const endings = {
+      veronika: { green: "Ты свободна. Впервые — просто Вероника.", yellow: "Отсрочка. Но не свобода.", red: "Ты сломана. Система назначила." },
+      artem: { green: "Ты не помощник. Ты Артём. И выбрал сам.", yellow: "Долг. Помощники не умирают — терпят.", red: "Ты не смог. Ты винтик." },
+      boss: { green: "Ты не груша. Ты тот, кто перестал терпеть.", yellow: "Шрамы. Но ты дал сдачи.", red: "Сломан. Тебя снова бьют." }
+    };
+
+    game.innerHTML = "";
+    const p = document.createElement("p");
+    p.textContent = endings[char][result];
+    p.style.marginTop = "40px"; p.style.textAlign = "center";
+    game.appendChild(p);
+    const back = document.createElement("div");
+    back.className = "choice"; back.textContent = "Заново"; back.onclick = () => render("start");
+    game.appendChild(back);
+  };
+}
+
+function showAdminLog() {
+  const log = JSON.parse(localStorage.getItem("rusik_log") || "[]");
+  game.innerHTML = "";
+  if (log.length === 0) { game.innerHTML = "<p>Лог пуст.</p>"; return; }
+  let html = "<h2 style='color:#8b0000;'>ЛОГ ВЫБОРОВ</h2><table><tr><th>Время</th><th>Персонаж</th><th>Сцена</th><th>Выбор</th></tr>";
+  log.forEach(e => html += `<tr><td>${e.time}</td><td>${e.character}</td><td>${e.scene}</td><td>${e.choice}</td></tr>`);
+  html += "</table>";
+  game.innerHTML = html;
+  const clear = document.createElement("div"); clear.className = "choice"; clear.textContent = "Очистить лог";
+  clear.onclick = () => { localStorage.removeItem("rusik_log"); showAdminLog(); };
+  game.appendChild(clear);
+  const back = document.createElement("div"); back.className = "choice"; back.textContent = "Назад";
+  back.onclick = () => render("start"); game.appendChild(back);
+}
+
+render("start");
+</script>
+</body>
+</html>
